@@ -425,6 +425,7 @@ async function getSettings() {
 function normalizeCloudServiceUrl(value) {
   const url = new URL(String(value || "").trim());
   if (url.protocol !== "https:") throw new Error("The Railway service URL must use HTTPS.");
+  if (/^\/(?:health|api(?:\/.*)?)\/?$/i.test(url.pathname)) url.pathname = "/";
   url.pathname = url.pathname.replace(/\/+$/, "");
   url.search = "";
   url.hash = "";
@@ -432,7 +433,13 @@ function normalizeCloudServiceUrl(value) {
 }
 
 function railwayResponseError(response, result = {}) {
-  if (!response?.ok) return result.error || `Railway returned HTTP ${response?.status || "unknown"}.`;
+  if (!response?.ok) {
+    const detail = String(result.error || result.message || "").trim();
+    if (response?.status === 404 && /application not found/i.test(detail)) {
+      return "Railway application not found. Recreate or update the Railway public domain.";
+    }
+    return detail || `Railway returned HTTP ${response?.status || "unknown"}.`;
+  }
   if (result.ok !== false) return "";
   if (result.healthProblem) return String(result.healthProblem);
   if (result.configured === false) return "Railway is missing one or more required configuration values.";
@@ -751,6 +758,7 @@ async function deliverAlert(payload, options = {}) {
   const errors = [];
   let desktopSent = false;
   let pushoverSent = false;
+  let pushoverManagedByCloud = false;
   if (settings.desktopEnabled || options.forceDesktop) {
     try {
       await createDesktopNotification(payload);
@@ -760,10 +768,24 @@ async function deliverAlert(payload, options = {}) {
     }
   }
   try {
-    const result = settings.cloudEnabled && !options.forceLocalPushover
+    if (settings.cloudEnabled && !options.forceLocalPushover) {
+      const stored = await chrome.storage.local.get(STORAGE_KEYS.cloudStatus);
+      const cloud = stored[STORAGE_KEYS.cloudStatus] || {};
+      pushoverManagedByCloud = Boolean(
+        cloud.connected && !cloud.error &&
+        Date.now() - Number(cloud.checkedAt || 0) < 3 * 60 * 1000
+      );
+    }
+    const result = pushoverManagedByCloud
       ? { skipped: true, cloudManaged: true }
       : await sendPushover(payload, settings);
     pushoverSent = !result.skipped;
+    if (settings.cloudEnabled && !pushoverManagedByCloud && pushoverSent) {
+      await recordDiagnostic({
+        event: "pushover-local-fallback",
+        details: { reason: "Railway is unavailable; Chrome sent the phone alert locally." }
+      });
+    }
   } catch (error) {
     errors.push(error.message);
     if (!desktopSent) {
@@ -777,7 +799,7 @@ async function deliverAlert(payload, options = {}) {
       } catch (_desktopError) {}
     }
   }
-  return { desktopSent, pushoverSent, errors };
+  return { desktopSent, pushoverSent, pushoverManagedByCloud, errors };
 }
 
 async function notifyAndRecord(payload, meta = {}, options = {}) {
@@ -1690,7 +1712,10 @@ async function readinessCheck({ auctionKey } = {}) {
     message: `${config?.auctionLabel || status?.auctionLabel || "Watched auction"}\nDesktop and phone alert route checked.`,
     url: config?.url || status?.url || "",
     notificationId: `easy-live-readiness-${Date.now()}`
-  }, { type: "test", mode: status?.mode || config?.mode || "system", auctionKey, auctionLabel: config?.auctionLabel }, { forceDesktop: true });
+  }, { type: "test", mode: status?.mode || config?.mode || "system", auctionKey, auctionLabel: config?.auctionLabel }, {
+    forceDesktop: true,
+    forceLocalPushover: true
+  });
   const pushoverCheck = checks.find((check) => check.id === "pushover");
   if (settings.pushoverEnabled) {
     pushoverCheck.ok = delivery.pushoverSent && !delivery.errors.length;

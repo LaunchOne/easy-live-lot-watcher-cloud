@@ -31,6 +31,7 @@ const fields = Object.fromEntries([
 function normalizeCloudUrl(value) {
   const url = new URL(String(value || "").trim());
   if (url.protocol !== "https:") throw new Error("The Railway service URL must use HTTPS.");
+  if (/^\/(?:health|api(?:\/.*)?)\/?$/i.test(url.pathname)) url.pathname = "/";
   url.pathname = url.pathname.replace(/\/+$/, "");
   url.search = "";
   url.hash = "";

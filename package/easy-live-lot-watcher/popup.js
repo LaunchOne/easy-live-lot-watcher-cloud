@@ -572,7 +572,11 @@ function renderHistory(history) {
     const title = document.createElement("strong");
     title.textContent = entry.title || "Watcher event";
     const detail = document.createElement("small");
-    const channels = [entry.delivery?.desktopSent ? "desktop" : "", entry.delivery?.pushoverSent ? "Pushover" : ""]
+    const channels = [
+      entry.delivery?.desktopSent ? "desktop" : "",
+      entry.delivery?.pushoverSent ? "Pushover" : "",
+      entry.delivery?.pushoverManagedByCloud ? "Railway Pushover" : ""
+    ]
       .filter(Boolean).join(" + ");
     const deliveryText = entry.delivery?.errors?.length
       ? `delivery issue: ${entry.delivery.errors.join(" ")}` : channels;

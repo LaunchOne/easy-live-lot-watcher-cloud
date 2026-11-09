@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-function loadBackground() {
+function loadBackground(fetchImpl = async () => ({})) {
   const state = {};
   const alarms = new Map();
   const notifications = [];
@@ -67,9 +67,9 @@ function loadBackground() {
   const context = vm.createContext({
     chrome, console, URL, URLSearchParams, Intl,
     navigator: { userAgent: "Test Chrome on macOS", language: "en-GB" },
-    fetch: async () => ({})
+    fetch: fetchImpl
   });
-  vm.runInContext(`${source}\n;globalThis.__test = { syncTimedSchedules, handleTimedAlarm, timedAlarmName, handleThresholdReached, liveStageKey, refreshReliabilityState, migrateMisclassifiedLiveConfig, migrateMisclassifiedTimedConfig, importAccountWatches, readinessSummary, saveTimedLots, recordDiagnostic, buildIssueReport, checkHealth, buildCloudPayload, pruneCompletedWatches, applyCloudCompletions, mergeCloudLiveRuntime, mergeCloudTimedRuntime, getDashboard, cloudReconciliation, createBackup, importBackup, railwayResponseError };`, context);
+  vm.runInContext(`${source}\n;globalThis.__test = { syncTimedSchedules, handleTimedAlarm, timedAlarmName, handleThresholdReached, liveStageKey, refreshReliabilityState, migrateMisclassifiedLiveConfig, migrateMisclassifiedTimedConfig, importAccountWatches, readinessSummary, saveTimedLots, recordDiagnostic, buildIssueReport, checkHealth, buildCloudPayload, pruneCompletedWatches, applyCloudCompletions, mergeCloudLiveRuntime, mergeCloudTimedRuntime, getDashboard, cloudReconciliation, createBackup, importBackup, railwayResponseError, deliverAlert };`, context);
   return { state, alarms, notifications, tabUpdates, powerEvents, api: context.__test };
 }
 
@@ -83,6 +83,63 @@ test("explains a stalled Railway checker instead of reporting HTTP 200 as the er
   });
   assert.match(error, /auction checker appears to be stuck/i);
   assert.doesNotMatch(error, /HTTP 200/i);
+});
+
+test("explains when the configured Railway application no longer exists", () => {
+  const harness = loadBackground();
+  const error = harness.api.railwayResponseError({ ok: false, status: 404 }, {
+    status: "error", message: "Application not found"
+  });
+  assert.match(error, /Railway application not found/i);
+});
+
+test("falls back to local Pushover when Railway is disconnected", async () => {
+  const requests = [];
+  const harness = loadBackground(async (url, options) => {
+    requests.push({ url, options });
+    return { ok: true, status: 200, async json() { return { status: 1, request: "local-fallback" }; } };
+  });
+  harness.state.settings = {
+    desktopEnabled: false,
+    pushoverEnabled: true,
+    pushoverUserKey: "user-key",
+    pushoverAppToken: "app-token",
+    pushoverPriority: 1,
+    cloudEnabled: true
+  };
+  harness.state.cloudStatus = {
+    connected: false,
+    checkedAt: Date.now(),
+    error: "Railway application not found."
+  };
+
+  const delivery = await harness.api.deliverAlert({ title: "Lot alert", message: "Test", url: "https://example.com/lot" });
+
+  assert.equal(delivery.pushoverSent, true);
+  assert.equal(delivery.pushoverManagedByCloud, false);
+  assert.deepEqual(Array.from(delivery.errors), []);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "https://api.pushover.net/1/messages.json");
+  assert.equal(harness.state.diagnosticLog[0].event, "pushover-local-fallback");
+});
+
+test("avoids a duplicate local Pushover alert while Railway is healthy", async () => {
+  let requests = 0;
+  const harness = loadBackground(async () => { requests += 1; return {}; });
+  harness.state.settings = {
+    desktopEnabled: false,
+    pushoverEnabled: true,
+    pushoverUserKey: "user-key",
+    pushoverAppToken: "app-token",
+    cloudEnabled: true
+  };
+  harness.state.cloudStatus = { connected: true, checkedAt: Date.now(), error: "" };
+
+  const delivery = await harness.api.deliverAlert({ title: "Lot alert", message: "Test" });
+
+  assert.equal(delivery.pushoverSent, false);
+  assert.equal(delivery.pushoverManagedByCloud, true);
+  assert.equal(requests, 0);
 });
 
 test("schedules a timed alert and moves it when the deadline is extended", async () => {

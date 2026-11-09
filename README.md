@@ -2,7 +2,7 @@
 
 An always-on Railway companion for the Easy Live Lot Watcher Chrome extension. It monitors public Easy Live auction pages and sends Pushover alerts while the user's computer is asleep or closed.
 
-Service v1.1.13 reconstructs the main timed catalogue from the saved auction and sale-day identifiers when an imported watch supplied an individual lot URL, allowing off-page and ended lots to be resolved and retired. Service v1.1.12 makes catalogue navigation lighter, retries a timed-out page once with a clean browser session, and treats one isolated cloud failure as a silent retry. A continuing outage is surfaced after confirmation, with only the initial alert and the existing ten-minute reminder. Service v1.1.11 resolves off-screen Easy Live timed lots through the already-open browser session before requesting their read-only countdown, covering catalogues whose API results omit deadlines and whose server requests behave differently in Railway. Extension v0.7.6 keeps the most urgent active auction under **Current auction** while the user browses elsewhere and carries Railway timed deadlines into both popup views. Service v1.1.10 enriches catalogue results that omit a timed-lot deadline through Easy Live's exact read-only bidding-status endpoint. Service v1.1.9 adds a conservative historic-catalogue fallback for old sales.
+Extension v0.7.7 falls back to local Pushover delivery whenever Railway is unavailable and directly tests the phone-alert route during readiness checks. Service v1.1.13 reconstructs the main timed catalogue from the saved auction and sale-day identifiers when an imported watch supplied an individual lot URL, allowing off-page and ended lots to be resolved and retired. Service v1.1.12 makes catalogue navigation lighter, retries a timed-out page once with a clean browser session, and treats one isolated cloud failure as a silent retry. A continuing outage is surfaced after confirmation, with only the initial alert and the existing ten-minute reminder. Service v1.1.11 resolves off-screen Easy Live timed lots through the already-open browser session before requesting their read-only countdown, covering catalogues whose API results omit deadlines and whose server requests behave differently in Railway. Extension v0.7.6 keeps the most urgent active auction under **Current auction** while the user browses elsewhere and carries Railway timed deadlines into both popup views.
 
 Service v1.1.2 detects historical timed sales that older extension versions accidentally submitted as live auctions. Explicit **Auction ended**, **Sale ended** and historic **Sold for** evidence retires those records automatically. It also parses sale dates from server-rendered Easy Live pages, including white-label auction-house sites.
 
@@ -34,7 +34,7 @@ Service v1.1.0 monitors live watches whether they were prepared from the schedul
 
 4. Generate a public Railway domain for the service.
 5. Confirm `https://YOUR-DOMAIN/health` returns JSON with `"ok": true`.
-6. Install extension v0.7.6, enter the Railway URL and `CLOUD_API_KEY`, then use **Save & test cloud**.
+6. Install extension v0.7.7, enter the Railway URL and `CLOUD_API_KEY`, then use **Save & test cloud**.
 
 Do not place secrets in this repository. The `.env.example` file contains names only.
 
