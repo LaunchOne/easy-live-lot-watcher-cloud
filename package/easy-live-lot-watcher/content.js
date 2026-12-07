@@ -127,6 +127,7 @@
           statusText: auctionEnded && result.state !== "passed" ? "Unavailable — auction ended" : Core.formatDistance(result),
           stages,
           alertedStages,
+          mustBid: config.lotOptions?.[targetLot]?.mustBid === true,
           importedFromAccount: Boolean(config.lotOptions?.[targetLot]?.importedFromAccount),
           alerted: alertedStages.length > 0
         };
@@ -438,6 +439,7 @@
             stages,
             alertedStages,
             alerted: alertedStages.length > 0,
+            mustBid: config.lotOptions?.[targetLot]?.mustBid === true,
             importedFromAccount: Boolean(config.lotOptions?.[targetLot]?.importedFromAccount),
             description: lot?.description || "",
             url: lot?.url || latestSnapshot?.pageUrl || location.href,
@@ -500,6 +502,7 @@
               : state === "not-started" ? scheduledStatusText(latestSnapshot?.startsAtMs, "Auction")
                 : Core.formatTimedRemaining(timedState.remainingMs),
           alerted: alertedStages.length > 0,
+          mustBid: config.lotOptions?.[targetLot]?.mustBid === true,
           importedFromAccount: Boolean(config.lotOptions?.[targetLot]?.importedFromAccount),
           alertedStages,
           stagesSeconds,

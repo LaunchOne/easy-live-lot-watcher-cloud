@@ -248,6 +248,11 @@ function createStageEditor(item, mode, row, button) {
     label.append(checkbox, document.createTextNode(stageLabel(mode, stage)));
     choices.append(label);
   }
+  const important = document.createElement("label");
+  const mustBid = document.createElement("input");
+  mustBid.type = "checkbox";
+  mustBid.checked = item.mustBid === true;
+  important.append(mustBid, document.createTextNode("Must-bid lot · request Pushover acknowledgement in cloud mode"));
   const actions = document.createElement("div");
   actions.className = "editor-actions";
   const cancel = document.createElement("button");
@@ -260,7 +265,7 @@ function createStageEditor(item, mode, row, button) {
   save.className = "primary-button compact-button";
   save.textContent = "Save alerts";
   save.addEventListener("click", async () => {
-    const selected = Array.from(editor.querySelectorAll('input[type="checkbox"]:checked')).map((input) => Number(input.value));
+    const selected = Array.from(choices.querySelectorAll('input[type="checkbox"]:checked')).map((input) => Number(input.value));
     if (!selected.length) { title.textContent = "Choose at least one alert"; return; }
     save.disabled = true;
     const response = await chrome.runtime.sendMessage({
@@ -268,6 +273,7 @@ function createStageEditor(item, mode, row, button) {
       payload: {
         auctionKey: pageStatus.auctionKey,
         lot: item.targetLot,
+        mustBid: mustBid.checked,
         mode,
         ...(timed ? { stagesSeconds: selected } : { stages: selected })
       }
@@ -282,7 +288,7 @@ function createStageEditor(item, mode, row, button) {
     await refreshStatus();
   });
   actions.append(cancel, save);
-  editor.append(title, help, choices, actions);
+  editor.append(title, help, choices, important, actions);
   row.append(editor);
 }
 

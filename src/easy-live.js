@@ -144,6 +144,7 @@ export function sanitizeAuction(input, allowedHosts) {
       lot,
       stages: Array.from(new Set(stages)).sort((a, b) => b - a),
       url: exactUrl,
+      mustBid: entry?.mustBid === true,
       description: String(entry?.description || "").slice(0, 500)
     }];
   }).filter(([lot]) => lot)).values());

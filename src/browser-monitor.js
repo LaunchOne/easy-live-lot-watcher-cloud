@@ -11,10 +11,12 @@ export class BrowserMonitor {
     this.navigationTimeoutMs = navigationTimeoutMs;
     this.browser = null;
     this.pages = new Map();
+    this.liveRefresh = new Map();
   }
 
   async start() {
-    if (this.browser) return;
+    if (this.browser?.isConnected()) return;
+    this.pages.clear();
     this.browser = await chromium.launch({
       headless: true,
       args: ["--disable-dev-shm-usage", "--no-sandbox"]
@@ -24,6 +26,7 @@ export class BrowserMonitor {
   async stop() {
     for (const page of this.pages.values()) await page.close().catch(() => null);
     this.pages.clear();
+    this.liveRefresh.clear();
     await this.browser?.close().catch(() => null);
     this.browser = null;
   }
@@ -73,6 +76,7 @@ export class BrowserMonitor {
 
   async closeAuction(key) {
     const page = this.pages.get(key);
+    this.liveRefresh.delete(key);
     this.pages.delete(key);
     await page?.close().catch(() => null);
   }
@@ -475,7 +479,11 @@ export class BrowserMonitor {
         auctionEnded: Boolean(context.ended || retentionEnded), currentLot: "", startsAtMs, order: catalogueOrder
       };
     }
-    const livePage = await this.pageFor(`${auction.auctionKey}:live`, bidLiveUrl);
+    const liveKey = `${auction.auctionKey}:live`;
+    const opened = this.liveRefresh.get(liveKey);
+    if (opened && Date.now() - opened >= 60000) await this.closeAuction(liveKey);
+    const livePage = await this.pageFor(liveKey, bidLiveUrl);
+    if (!this.liveRefresh.has(liveKey)) this.liveRefresh.set(liveKey, Date.now());
     await livePage.waitForLoadState("domcontentloaded");
     await livePage.waitForFunction(() => {
       const state = globalThis.elaLive;

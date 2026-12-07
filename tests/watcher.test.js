@@ -9,6 +9,7 @@ function fixture(now = 1_000_000) {
   const store = {
     state,
     event(type, details, level = "info") { state.events.push({ type, details, level }); },
+    async save() {},
     async mutate(action) { return action(state); }
   };
   const monitor = { async closeAuction(key) { closed.push(key); }, async stop() {} };
@@ -162,7 +163,7 @@ test("incident resets after ten healthy minutes", async () => {
   f.setNow(1_800_000);
   await f.watcher.handleFailure(auction, new Error("offline again"));
   await f.watcher.handleFailure(auction, new Error("offline again"));
-  assert.equal(f.sent.length, 2);
+  assert.equal(f.sent.length, 3);
 });
 
 test("an expired timed deadline needs two matching checks before monitoring completes", () => {

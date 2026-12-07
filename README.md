@@ -60,3 +60,17 @@ An auction-page failure sends at most two Pushover warnings for one continuous i
 ```bash
 npm test
 ```
+
+## Reliability update (cloud 1.2.0)
+
+The service reads the existing format-1 state file, including sent stages and completion records. Keep the same volume and DATA_FILE. Before a production rollout, verify the mount, back up the current volume, and compare active lot identities and sent stages before and after. Use an isolated copy for drills. Railway can briefly interrupt checks while reattaching a volume, so roll out between bidding windows.
+
+Each lot alert is checkpointed before sending and again on provider acceptance. A pending stage is reconsidered against a fresh auction check. Timed deadlines, passed lots and superseding stages limit retries. If the provider accepted a request but its response was lost before the checkpoint, a duplicate is possible. Ordinary alerts retain their existing priority. The optional v0.7.8 extension adds a Must-bid checkbox under the lot's Alerts button for short-lived Pushover acknowledgement requests in cloud mode. Receipt outcomes are recorded in the private event history. The current extension can keep running with this backend.
+
+A pre-sale test runs once per published start when a watched sale is checked in the 15 minutes before it starts. Readiness warnings retry when rejected. The worker reopens stale live pages, relaunches disconnected browsers and exits for Railway to restart if a check remains stuck beyond its recovery window.
+
+Public GET /health/alerts returns aggregate counts and HTTP 503 on degraded alert coverage. The existing /health and private /api/status routes remain compatible. See diagnostics and preflights in /api/status for investigation.
+
+### Independent one-minute monitoring
+
+Deploy monitor/wrangler.toml to a Cloudflare Workers account independently of Railway. Set PUSHOVER_USER_KEY and PUSHOVER_APP_TOKEN as Worker secrets (a separate Pushover application is preferable). From the monitor directory use wrangler secret put for each and wrangler deploy. The scheduled Worker uses one SQLite-backed Durable Object for incident state. Two consecutive failed checks trigger a single warning, followed by one recovery message. A rejected external push is retried on the next check. It uses the public aggregate endpoint and has no authority to change watches. A Pushover-wide outage also affects this route. Enable the monitor after the upgraded endpoint is live.

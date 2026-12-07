@@ -216,6 +216,7 @@ function mergeCloudLiveRuntime(auctionKey, config, localStatus = {}, cloudRuntim
     return {
       ...existing,
       targetLot: lot,
+      mustBid: config.lotOptions?.[lot]?.mustBid === true,
       currentLot,
       remaining,
       state,
@@ -287,6 +288,7 @@ function mergeCloudTimedRuntime(auctionKey, config, localStatus = {}, cloudRunti
     return {
       ...existing,
       targetLot: lot,
+      mustBid: config.lotOptions?.[lot]?.mustBid === true,
       lotId: remote.lotId || existing.lotId || "",
       deadlineMs: hasDeadline ? deadlineMs : null,
       remainingMs,
@@ -483,6 +485,7 @@ function cloudWatchedLots(config, status, mode) {
       : config.url || "";
     return {
       lot: normalizeLot(lot),
+      ...(options.mustBid ? { mustBid: true } : {}),
       ...(mode === "timed"
         ? { stagesSeconds: normalizeTimedStages(options.stagesSeconds) }
         : { stages: normalizeLiveStages(options.stages) }),
@@ -1273,7 +1276,7 @@ async function removeLot({ auctionKey, lot, mode }) {
   return configs[auctionKey] || null;
 }
 
-async function updateLotAlerts({ auctionKey, lot, mode, stages, stagesSeconds }) {
+async function updateLotAlerts({ auctionKey, lot, mode, stages, stagesSeconds, mustBid }) {
   const timed = mode === "timed";
   const configKey = timed ? STORAGE_KEYS.timedConfigs : STORAGE_KEYS.configs;
   const alertedKey = timed ? STORAGE_KEYS.timedAlerted : STORAGE_KEYS.alerted;
@@ -1287,7 +1290,14 @@ async function updateLotAlerts({ auctionKey, lot, mode, stages, stagesSeconds })
   config.lotOptions[target] = timed
     ? { ...previousOptions, stagesSeconds: normalizeTimedStages(stagesSeconds) }
     : { ...previousOptions, stages: normalizeLiveStages(stages) };
+  if (typeof mustBid === "boolean") config.lotOptions[target].mustBid = mustBid;
   config.updatedAt = Date.now();
+  const stageKey = timed ? "stagesSeconds" : "stages";
+  const normalize = timed ? normalizeTimedStages : normalizeLiveStages;
+  if (JSON.stringify(normalize(previousOptions[stageKey])) === JSON.stringify(config.lotOptions[target][stageKey])) {
+    await chrome.storage.local.set({ [configKey]: configs });
+    return config;
+  }
   const alerted = stored[alertedKey] || {};
   for (const key of Object.keys(alerted)) if (key.startsWith(`${auctionKey}::${target}::`)) delete alerted[key];
   const legacyAlerted = stored[STORAGE_KEYS.legacyAlerted] || {};
@@ -1829,8 +1839,8 @@ function sanitizedBackupConfigs(input, mode, settings) {
     for (const lot of lots) {
       const old = raw?.lotOptions?.[lot] || {};
       lotOptions[lot] = mode === "timed"
-        ? { stagesSeconds: normalizeTimedStages(old.stagesSeconds, settings.defaultTimedStagesSeconds), importedFromAccount: old.importedFromAccount === true }
-        : { stages: normalizeLiveStages(old.stages, settings.defaultLiveStages), importedFromAccount: old.importedFromAccount === true };
+        ? { stagesSeconds: normalizeTimedStages(old.stagesSeconds, settings.defaultTimedStagesSeconds), mustBid: old.mustBid === true, importedFromAccount: old.importedFromAccount === true }
+        : { stages: normalizeLiveStages(old.stages, settings.defaultLiveStages), mustBid: old.mustBid === true, importedFromAccount: old.importedFromAccount === true };
     }
     result[auctionKey] = {
       mode,

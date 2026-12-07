@@ -22,6 +22,7 @@ const watcher = new Watcher({
   pollIntervalMs: config.pollIntervalMs,
   checkTimeoutMs: config.auctionCheckTimeoutMs
 });
+const bootedAt = Date.now();
 const missingConfiguration = validateProductionConfig();
 const COMPLETION_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
@@ -71,7 +72,7 @@ function publicHealth() {
   return {
     ok: missingConfiguration.length === 0 && healthyLoop,
     service: "easy-live-lot-watcher-cloud",
-    version: "1.1.13",
+    version: "1.2.0",
     configured: missingConfiguration.length === 0,
     healthProblem: missingConfiguration.length
       ? `Missing configuration: ${missingConfiguration.join(", ")}`
@@ -88,9 +89,34 @@ function publicHealth() {
   };
 }
 
+function alertHealth() {
+  const health = publicHealth();
+  const now = Date.now();
+  const active = Object.values(store.state.auctions);
+  const staleAfter = Math.max(config.pollIntervalMs * 3, config.auctionCheckTimeoutMs + 30000);
+  const feedWarnings = active.filter(auction => {
+    const runtime = store.state.runtime[auction.auctionKey] || {};
+    const lastRead = Math.max(bootedAt, runtime.lastCheckedAt || 0, auction.updatedAt || 0);
+    return runtime.consecutiveFailures >= 2 || runtime.missingFeedChecks >= 2 ||
+      now - lastRead > staleAfter || store.state.readiness[auction.auctionKey]?.status === "warning";
+  }).length;
+  const failedPushes = Object.values(store.state.alerts).filter(alert =>
+    alert.status === "pending" && alert.lastFailedAt && (!alert.deadlineMs || alert.deadlineMs > now)
+  ).length;
+  const preflightFailures = active.filter(auction => {
+    const test = store.state.preflights?.[auction.auctionKey];
+    return test?.failedAt && test.startsAt > now;
+  }).length;
+  return { ok: health.ok && !feedWarnings && !failedPushes && !preflightFailures,
+    watcherHealthy: health.ok, feedWarnings, failedPushes, preflightFailures,
+    watchedLots: health.watchedLots.total, checkedAt: now };
+}
+
 function privateStatus() {
   return {
     ...publicHealth(),
+    diagnostics: alertHealth(),
+    preflights: store.state.preflights || {},
     revision: store.state.revision,
     syncedAt: store.state.syncedAt,
     runtime: store.state.runtime,
@@ -115,6 +141,10 @@ const server = createServer(async (request, response) => {
     if (request.method === "OPTIONS") return json(response, 204, {});
     const url = new URL(request.url, `http://${request.headers.host || "localhost"}`);
     if (request.method === "GET" && url.pathname === "/health") return json(response, 200, publicHealth());
+    if (request.method === "GET" && url.pathname === "/health/alerts") {
+      const health = alertHealth();
+      return json(response, health.ok ? 200 : 503, health);
+    }
     if (!authorized(request)) return json(response, 401, { ok: false, error: "Unauthorized" });
 
     if (request.method === "GET" && url.pathname === "/api/status") return json(response, 200, privateStatus());
@@ -164,6 +194,7 @@ const server = createServer(async (request, response) => {
           delete state.runtime[key];
           delete state.incidents[key];
           delete state.readiness?.[key];
+          delete state.preflights?.[key];
           for (const alert of Object.keys(state.alerts)) if (alert.startsWith(`${key}::`)) delete state.alerts[alert];
         }
         store.event("extension-synced", { auctionCount: Object.keys(auctions).length, removedCount: removed.length });
@@ -179,8 +210,7 @@ const server = createServer(async (request, response) => {
 
     if (request.method === "POST" && url.pathname === "/api/test") {
       await pushover.send({ title: "Easy Live cloud test", message: "Railway monitoring and Pushover are connected correctly." });
-      store.event("test-alert-sent", {});
-      await store.save();
+      await store.mutate(() => store.event("test-alert-sent", {}));
       return json(response, 200, { ok: true });
     }
 
@@ -202,11 +232,22 @@ server.listen(config.port, "0.0.0.0", () => {
   watcher.start();
 });
 
+// Railway restarts the process. Persisted watches are loaded before the next loop starts.
+const watchdog = setInterval(() => {
+  if (!watcher.running || !watcher.lastProgressAt) return;
+  if (Date.now() - watcher.lastProgressAt <= config.auctionCheckTimeoutMs + 90000) return;
+  console.error("Watcher made no progress after the page recovery deadline. Restarting.");
+  process.exit(1);
+}, 15000);
+watchdog.unref();
+
 async function shutdown(signal) {
+  if (watcher.stopping) return;
+  clearInterval(watchdog);
   console.log(`${signal} received; shutting down.`);
   server.close();
   await watcher.stop();
-  await store.save();
+  await store.queue;
   process.exit(0);
 }
 
