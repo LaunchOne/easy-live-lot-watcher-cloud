@@ -312,7 +312,7 @@ test("a future raw page date is not mistaken for an epoch sale when parsed metad
   assert.equal(snapshot.startsAtMs, Date.UTC(2026, 8, 20, 12));
 });
 
-test("an unresolved timed configuration unchanged for 30 days is retired as abandoned", () => {
+test("an unresolved timed configuration unchanged for 21 days is retired as abandoned", () => {
   const now = Date.UTC(2026, 11, 9, 12);
   const monitor = new BrowserMonitor();
   const unresolvedLots = [{ lot: "10", deadlineMs: null, awaitingStart: true, unavailable: true }];
@@ -329,7 +329,7 @@ test("an unresolved timed configuration unchanged for 30 days is retired as aban
     unresolvedLots,
     now,
     null,
-    now - 29 * 24 * 60 * 60 * 1000
+    now - 20 * 24 * 60 * 60 * 1000
   ), false);
   assert.equal(monitor.timedRetentionEnded(
     "Old configuration with an active deadline",

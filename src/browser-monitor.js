@@ -5,7 +5,7 @@ import { requestCurrentLiveLot } from "./live-socket.js";
 const LIVE_AUCTION_RETENTION_MS = 72 * 60 * 60 * 1000;
 const LIVE_FEED_START_GRACE_MS = 10 * 60 * 1000;
 const TIMED_AUCTION_RETENTION_MS = 48 * 60 * 60 * 1000;
-const UNRESOLVED_TIMED_CONFIG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+const UNRESOLVED_TIMED_CONFIG_RETENTION_MS = 21 * 24 * 60 * 60 * 1000;
 const DEFAULT_BROWSER_MAX_AGE_MS = 60 * 60 * 1000;
 const DEFAULT_BROWSER_MAX_PAGE_ACCESSES = 120;
 
@@ -277,18 +277,6 @@ export class BrowserMonitor {
     const retentionEnded = this.timedRetentionEnded(
       label, lots, this.now(), startsAtMs, auction.updatedAt
     );
-    console.info("Timed retention snapshot", JSON.stringify({
-      configUpdatedAt: auction.updatedAt || null,
-      startsAtMs: Number.isFinite(startsAtMs) ? startsAtMs : null,
-      lots: lots.map((lot) => ({
-        deadlineMs: Number.isFinite(Number(lot.deadlineMs)) ? Number(lot.deadlineMs) : null,
-        confirmedEnded: Boolean(lot.confirmedEnded),
-        ended: Boolean(lot.ended),
-        awaitingStart: Boolean(lot.awaitingStart),
-        unavailable: Boolean(lot.unavailable)
-      })),
-      retentionEnded
-    }));
     return {
       mode: "timed",
       label,
