@@ -4,8 +4,8 @@ import { requestCurrentLiveLot } from "./live-socket.js";
 
 const LIVE_AUCTION_RETENTION_MS = 72 * 60 * 60 * 1000;
 const LIVE_FEED_START_GRACE_MS = 10 * 60 * 1000;
-const TIMED_AUCTION_RETENTION_MS = 48 * 60 * 60 * 1000;
-const UNRESOLVED_TIMED_CONFIG_RETENTION_MS = 21 * 24 * 60 * 60 * 1000;
+const TIMED_AUCTION_RETENTION_MS = 24 * 60 * 60 * 1000;
+const UNRESOLVED_TIMED_CONFIG_RETENTION_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_BROWSER_MAX_AGE_MS = 60 * 60 * 1000;
 const DEFAULT_BROWSER_MAX_PAGE_ACCESSES = 120;
 
@@ -374,7 +374,7 @@ export class BrowserMonitor {
       return Boolean(lot.awaitingStart || lot.unavailable || lot.ended || lot.confirmedEnded);
     });
     const historicSale = Number.isFinite(saleDateMs) && now >= saleDateMs + TIMED_AUCTION_RETENTION_MS;
-    const abandonedConfig = Number.isFinite(configDateMs) &&
+    const abandonedConfig = !Number.isFinite(saleDateMs) && Number.isFinite(configDateMs) &&
       now >= configDateMs + UNRESOLVED_TIMED_CONFIG_RETENTION_MS;
     return noActiveDeadline && (historicSale || abandonedConfig);
   }

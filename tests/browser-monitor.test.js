@@ -312,7 +312,7 @@ test("a future raw page date is not mistaken for an epoch sale when parsed metad
   assert.equal(snapshot.startsAtMs, Date.UTC(2026, 8, 20, 12));
 });
 
-test("an unresolved timed configuration unchanged for 21 days is retired as abandoned", () => {
+test("an unresolved timed configuration unchanged for 24 hours is retired as abandoned", () => {
   const now = Date.UTC(2026, 11, 9, 12);
   const monitor = new BrowserMonitor();
   const unresolvedLots = [{ lot: "10", deadlineMs: null, awaitingStart: true, unavailable: true }];
@@ -329,7 +329,21 @@ test("an unresolved timed configuration unchanged for 21 days is retired as aban
     unresolvedLots,
     now,
     null,
-    now - 20 * 24 * 60 * 60 * 1000
+    now - 23 * 60 * 60 * 1000
+  ), false);
+  assert.equal(monitor.timedRetentionEnded(
+    "Unresolved timed sale",
+    unresolvedLots,
+    now,
+    null,
+    now - 24 * 60 * 60 * 1000
+  ), true);
+  assert.equal(monitor.timedRetentionEnded(
+    "Known future timed sale",
+    unresolvedLots,
+    now,
+    now + 7 * 24 * 60 * 60 * 1000,
+    now - 30 * 24 * 60 * 60 * 1000
   ), false);
   assert.equal(monitor.timedRetentionEnded(
     "Old configuration with an active deadline",
@@ -344,6 +358,25 @@ test("an unresolved timed configuration unchanged for 21 days is retired as aban
     now,
     null,
     Date.UTC(2026, 8, 21, 16)
+  ), true);
+});
+
+test("a known timed sale gets at most 24 hours of unresolved retention", () => {
+  const now = Date.UTC(2026, 11, 9, 12);
+  const monitor = new BrowserMonitor();
+  const unresolvedLots = [{ lot: "10", deadlineMs: null, awaitingStart: true, unavailable: true }];
+
+  assert.equal(monitor.timedRetentionEnded(
+    "Timed sale",
+    unresolvedLots,
+    now,
+    now - 23 * 60 * 60 * 1000
+  ), false);
+  assert.equal(monitor.timedRetentionEnded(
+    "Timed sale",
+    unresolvedLots,
+    now,
+    now - 24 * 60 * 60 * 1000
   ), true);
 });
 
