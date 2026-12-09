@@ -50,9 +50,18 @@ export class Watcher {
     this.lastLoopAt = this.now();
     this.lastProgressAt = this.lastLoopAt;
     try {
-      for (const auction of Object.values(this.store.state.auctions)) {
+      const auctions = Object.values(this.store.state.auctions).filter((auction) => auction.lots?.length);
+      if (!auctions.length) {
+        await this.monitor.stop();
+        this.lastLoopCompletedAt = this.now();
+        return;
+      }
+      for (const auction of auctions) {
         if (!auction.lots?.length) continue;
         await this.checkAuction(auction);
+      }
+      if (!Object.values(this.store.state.auctions).some((auction) => auction.lots?.length)) {
+        await this.monitor.stop();
       }
       this.lastLoopCompletedAt = this.now();
     } finally {

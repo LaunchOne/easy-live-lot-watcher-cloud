@@ -258,3 +258,92 @@ test("historic timed catalogue retention requires both an old sale date and no a
     now
   ), false);
 });
+
+test("historic timed catalogue retention uses the page sale date when the title has no date", async () => {
+  const now = Date.UTC(2026, 11, 9, 12);
+  const monitor = new BrowserMonitor({ now: () => now });
+  const page = { context: () => ({ request: {} }) };
+  monitor.pageFor = async () => page;
+  monitor.waitForCatalogue = async () => {};
+  monitor.catalogueContext = async () => ({
+    label: "Unclaimed Airport Lost Property - 201",
+    ended: false,
+    startsAtMs: Date.UTC(2026, 8, 21, 16),
+    startsAt: "21 Sep 2026 16:00:00"
+  });
+  monitor.lookupWithPageData = async () => ({ supported: false, success: false });
+
+  const snapshot = await monitor.timedAuction({
+    auctionKey: "historic-timed-sale",
+    mode: "timed",
+    label: "Unclaimed Airport Lost Property - 201",
+    url: "https://www.easyliveauction.com/catalogue/AUCTION/DAY/sale/",
+    lots: [{ lot: "10", url: "", description: "Old watched lot" }]
+  });
+
+  assert.equal(snapshot.auctionEnded, true);
+  assert.equal(snapshot.terminalReason, "historic-timed-retention");
+  assert.equal(snapshot.startsAtMs, Date.UTC(2026, 8, 21, 16));
+});
+
+test("a future raw page date is not mistaken for an epoch sale when parsed metadata is absent", async () => {
+  const now = Date.UTC(2026, 8, 17, 9);
+  const monitor = new BrowserMonitor({ now: () => now });
+  const page = { context: () => ({ request: {} }) };
+  monitor.pageFor = async () => page;
+  monitor.waitForCatalogue = async () => {};
+  monitor.catalogueContext = async () => ({
+    label: "Future timed sale",
+    ended: false,
+    startsAtMs: null,
+    startsAt: "20 Sep 2026 12:00:00"
+  });
+  monitor.lookupWithPageData = async () => ({ supported: false, success: false });
+
+  const snapshot = await monitor.timedAuction({
+    auctionKey: "future-timed-sale",
+    mode: "timed",
+    label: "Future timed sale",
+    url: "https://www.easyliveauction.com/catalogue/AUCTION/DAY/sale/",
+    lots: [{ lot: "10", url: "", description: "Future watched lot" }]
+  });
+
+  assert.equal(snapshot.auctionEnded, false);
+  assert.equal(snapshot.startsAtMs, Date.UTC(2026, 8, 20, 12));
+});
+
+test("browser sessions are recycled after the configured page-access limit", async () => {
+  let now = 1_000;
+  const monitor = new BrowserMonitor({ browserMaxAgeMs: 10_000, browserMaxPageAccesses: 1, now: () => now });
+  const closed = [];
+  let browserNumber = 0;
+  monitor.start = async function start() {
+    if (this.browser) return;
+    browserNumber += 1;
+    const number = browserNumber;
+    this.browser = {
+      async newPage() {
+        return {
+          url: () => "about:blank",
+          isClosed: () => false,
+          setDefaultNavigationTimeout() {},
+          setDefaultTimeout() {},
+          async route() {},
+          async goto() {},
+          async close() { closed.push(`page-${number}`); }
+        };
+      },
+      async close() { closed.push(`browser-${number}`); }
+    };
+    this.browserStartedAt = this.now();
+    this.pageAccesses = 0;
+  };
+
+  await monitor.pageFor("sale", "https://example.com/catalogue/SALE/DAY/test/");
+  now += 100;
+  await monitor.pageFor("sale", "https://example.com/catalogue/SALE/DAY/test/");
+
+  assert.equal(browserNumber, 2);
+  assert.deepEqual(closed, ["page-1", "browser-1"]);
+  assert.equal(monitor.pageAccesses, 1);
+});

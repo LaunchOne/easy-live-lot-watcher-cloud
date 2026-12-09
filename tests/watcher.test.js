@@ -5,16 +5,27 @@ import { Watcher } from "../src/watcher.js";
 function fixture(now = 1_000_000) {
   const sent = [];
   const closed = [];
+  let stopped = 0;
   const state = { auctions: {}, runtime: {}, alerts: {}, incidents: {}, readiness: {}, events: [], revision: 0 };
   const store = {
     state,
     event(type, details, level = "info") { state.events.push({ type, details, level }); },
     async mutate(action) { return action(state); }
   };
-  const monitor = { async closeAuction(key) { closed.push(key); }, async stop() {} };
+  const monitor = { async closeAuction(key) { closed.push(key); }, async stop() { stopped += 1; } };
   const pushover = { async send(payload) { sent.push(payload); return { status: 1, request: `request-${sent.length}` }; } };
-  return { watcher: new Watcher({ store, monitor, pushover, now: () => now }), state, sent, closed, setNow(value) { now = value; } };
+  return {
+    watcher: new Watcher({ store, monitor, pushover, now: () => now }), state, sent, closed,
+    stopped: () => stopped, setNow(value) { now = value; }
+  };
 }
+
+test("an empty cloud watch list shuts down the browser monitor", async () => {
+  const f = fixture();
+  await f.watcher.run();
+  assert.equal(f.stopped(), 1);
+  assert.equal(f.watcher.lastLoopCompletedAt, 1_000_000);
+});
 
 test("a stalled auction page is reset without blocking the watcher loop", async () => {
   const f = fixture();

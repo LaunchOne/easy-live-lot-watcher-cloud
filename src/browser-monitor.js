@@ -5,11 +5,23 @@ import { requestCurrentLiveLot } from "./live-socket.js";
 const LIVE_AUCTION_RETENTION_MS = 72 * 60 * 60 * 1000;
 const LIVE_FEED_START_GRACE_MS = 10 * 60 * 1000;
 const TIMED_AUCTION_RETENTION_MS = 48 * 60 * 60 * 1000;
+const DEFAULT_BROWSER_MAX_AGE_MS = 60 * 60 * 1000;
+const DEFAULT_BROWSER_MAX_PAGE_ACCESSES = 120;
 
 export class BrowserMonitor {
-  constructor({ navigationTimeoutMs = 45000 } = {}) {
+  constructor({
+    navigationTimeoutMs = 45000,
+    browserMaxAgeMs = DEFAULT_BROWSER_MAX_AGE_MS,
+    browserMaxPageAccesses = DEFAULT_BROWSER_MAX_PAGE_ACCESSES,
+    now = () => Date.now()
+  } = {}) {
     this.navigationTimeoutMs = navigationTimeoutMs;
+    this.browserMaxAgeMs = browserMaxAgeMs;
+    this.browserMaxPageAccesses = browserMaxPageAccesses;
+    this.now = now;
     this.browser = null;
+    this.browserStartedAt = 0;
+    this.pageAccesses = 0;
     this.pages = new Map();
   }
 
@@ -19,6 +31,8 @@ export class BrowserMonitor {
       headless: true,
       args: ["--disable-dev-shm-usage", "--no-sandbox"]
     });
+    this.browserStartedAt = this.now();
+    this.pageAccesses = 0;
   }
 
   async stop() {
@@ -26,6 +40,22 @@ export class BrowserMonitor {
     this.pages.clear();
     await this.browser?.close().catch(() => null);
     this.browser = null;
+    this.browserStartedAt = 0;
+    this.pageAccesses = 0;
+  }
+
+  browserRecycleDue() {
+    if (!this.browser || !this.browserStartedAt) return false;
+    const tooOld = this.browserMaxAgeMs > 0 && this.now() - this.browserStartedAt >= this.browserMaxAgeMs;
+    const tooManyAccesses = this.browserMaxPageAccesses > 0 && this.pageAccesses >= this.browserMaxPageAccesses;
+    return tooOld || tooManyAccesses;
+  }
+
+  async recycleBrowserIfNeeded() {
+    if (!this.browserRecycleDue()) return false;
+    await this.stop();
+    await this.start();
+    return true;
   }
 
   async createPage(key) {
@@ -51,6 +81,8 @@ export class BrowserMonitor {
 
   async pageFor(key, url) {
     await this.start();
+    await this.recycleBrowserIfNeeded();
+    this.pageAccesses += 1;
     for (let attempt = 0; attempt < 2; attempt += 1) {
       let page = this.pages.get(key);
       if (!page || page.isClosed()) page = await this.createPage(key);
@@ -75,6 +107,7 @@ export class BrowserMonitor {
     const page = this.pages.get(key);
     this.pages.delete(key);
     await page?.close().catch(() => null);
+    if (!this.pages.size) await this.stop();
   }
 
   async catalogueContext(page) {
@@ -237,13 +270,16 @@ export class BrowserMonitor {
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
     const label = context.label || auction.label;
-    const retentionEnded = this.timedRetentionEnded(label, lots);
+    const hasContextStart = context.startsAtMs !== null && context.startsAtMs !== undefined && context.startsAtMs !== "";
+    const startsAtMs = hasContextStart && Number.isFinite(Number(context.startsAtMs))
+      ? Number(context.startsAtMs) : parseEasyLiveTime(context.startsAt);
+    const retentionEnded = this.timedRetentionEnded(label, lots, this.now(), startsAtMs);
     return {
       mode: "timed",
       label,
       auctionEnded: Boolean(context.ended || retentionEnded),
       terminalReason: retentionEnded ? "historic-timed-retention" : context.ended ? "auction-ended" : "",
-      startsAtMs: parseEasyLiveTime(context.startsAt),
+      startsAtMs,
       bidLiveUrl: context.bidLiveUrl,
       lots
     };
@@ -321,14 +357,16 @@ export class BrowserMonitor {
     };
   }
 
-  timedRetentionEnded(label, lots, now = Date.now()) {
-    const labelDateMs = parseAuctionLabelDate(label);
+  timedRetentionEnded(label, lots, now = Date.now(), startsAtMs = null) {
+    const hasStartDate = startsAtMs !== null && startsAtMs !== undefined && startsAtMs !== "";
+    const saleDateMs = hasStartDate && Number.isFinite(Number(startsAtMs))
+      ? Number(startsAtMs) : parseAuctionLabelDate(label);
     const noActiveDeadline = lots.length > 0 && lots.every((lot) =>
       (lot.deadlineMs === null || lot.deadlineMs === undefined || lot.deadlineMs === "" ||
         !Number.isFinite(Number(lot.deadlineMs))) && (lot.awaitingStart || lot.unavailable)
     );
-    return noActiveDeadline && Number.isFinite(labelDateMs) &&
-      now >= labelDateMs + TIMED_AUCTION_RETENTION_MS;
+    return noActiveDeadline && Number.isFinite(saleDateMs) &&
+      now >= saleDateMs + TIMED_AUCTION_RETENTION_MS;
   }
 
   async staticTimedLot(context, watched, auction = {}) {
