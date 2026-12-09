@@ -312,6 +312,34 @@ test("a future raw page date is not mistaken for an epoch sale when parsed metad
   assert.equal(snapshot.startsAtMs, Date.UTC(2026, 8, 20, 12));
 });
 
+test("an unresolved timed configuration unchanged for 30 days is retired as abandoned", () => {
+  const now = Date.UTC(2026, 11, 9, 12);
+  const monitor = new BrowserMonitor();
+  const unresolvedLots = [{ lot: "10", deadlineMs: null, awaitingStart: true, unavailable: true }];
+
+  assert.equal(monitor.timedRetentionEnded(
+    "Unclaimed Airport Lost Property - 201",
+    unresolvedLots,
+    now,
+    null,
+    Date.UTC(2026, 8, 21, 16)
+  ), true);
+  assert.equal(monitor.timedRetentionEnded(
+    "New timed sale",
+    unresolvedLots,
+    now,
+    null,
+    now - 29 * 24 * 60 * 60 * 1000
+  ), false);
+  assert.equal(monitor.timedRetentionEnded(
+    "Old configuration with an active deadline",
+    [{ lot: "10", deadlineMs: now + 60_000, awaitingStart: false, unavailable: false }],
+    now,
+    null,
+    Date.UTC(2026, 8, 21, 16)
+  ), false);
+});
+
 test("browser sessions are recycled after the configured page-access limit", async () => {
   let now = 1_000;
   const monitor = new BrowserMonitor({ browserMaxAgeMs: 10_000, browserMaxPageAccesses: 1, now: () => now });

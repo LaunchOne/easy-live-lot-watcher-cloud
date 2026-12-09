@@ -5,6 +5,7 @@ import { requestCurrentLiveLot } from "./live-socket.js";
 const LIVE_AUCTION_RETENTION_MS = 72 * 60 * 60 * 1000;
 const LIVE_FEED_START_GRACE_MS = 10 * 60 * 1000;
 const TIMED_AUCTION_RETENTION_MS = 48 * 60 * 60 * 1000;
+const UNRESOLVED_TIMED_CONFIG_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const DEFAULT_BROWSER_MAX_AGE_MS = 60 * 60 * 1000;
 const DEFAULT_BROWSER_MAX_PAGE_ACCESSES = 120;
 
@@ -273,7 +274,9 @@ export class BrowserMonitor {
     const hasContextStart = context.startsAtMs !== null && context.startsAtMs !== undefined && context.startsAtMs !== "";
     const startsAtMs = hasContextStart && Number.isFinite(Number(context.startsAtMs))
       ? Number(context.startsAtMs) : parseEasyLiveTime(context.startsAt);
-    const retentionEnded = this.timedRetentionEnded(label, lots, this.now(), startsAtMs);
+    const retentionEnded = this.timedRetentionEnded(
+      label, lots, this.now(), startsAtMs, auction.updatedAt
+    );
     return {
       mode: "timed",
       label,
@@ -357,16 +360,21 @@ export class BrowserMonitor {
     };
   }
 
-  timedRetentionEnded(label, lots, now = Date.now(), startsAtMs = null) {
+  timedRetentionEnded(label, lots, now = Date.now(), startsAtMs = null, configUpdatedAt = null) {
     const hasStartDate = startsAtMs !== null && startsAtMs !== undefined && startsAtMs !== "";
     const saleDateMs = hasStartDate && Number.isFinite(Number(startsAtMs))
       ? Number(startsAtMs) : parseAuctionLabelDate(label);
+    const hasConfigDate = configUpdatedAt !== null && configUpdatedAt !== undefined && configUpdatedAt !== "";
+    const configDateMs = hasConfigDate && Number.isFinite(Number(configUpdatedAt))
+      ? Number(configUpdatedAt) : null;
     const noActiveDeadline = lots.length > 0 && lots.every((lot) =>
       (lot.deadlineMs === null || lot.deadlineMs === undefined || lot.deadlineMs === "" ||
         !Number.isFinite(Number(lot.deadlineMs))) && (lot.awaitingStart || lot.unavailable)
     );
-    return noActiveDeadline && Number.isFinite(saleDateMs) &&
-      now >= saleDateMs + TIMED_AUCTION_RETENTION_MS;
+    const historicSale = Number.isFinite(saleDateMs) && now >= saleDateMs + TIMED_AUCTION_RETENTION_MS;
+    const abandonedConfig = Number.isFinite(configDateMs) &&
+      now >= configDateMs + UNRESOLVED_TIMED_CONFIG_RETENTION_MS;
+    return noActiveDeadline && (historicSale || abandonedConfig);
   }
 
   async staticTimedLot(context, watched, auction = {}) {
