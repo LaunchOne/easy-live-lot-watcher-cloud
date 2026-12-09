@@ -367,10 +367,12 @@ export class BrowserMonitor {
     const hasConfigDate = configUpdatedAt !== null && configUpdatedAt !== undefined && configUpdatedAt !== "";
     const configDateMs = hasConfigDate && Number.isFinite(Number(configUpdatedAt))
       ? Number(configUpdatedAt) : null;
-    const noActiveDeadline = lots.length > 0 && lots.every((lot) =>
-      (lot.deadlineMs === null || lot.deadlineMs === undefined || lot.deadlineMs === "" ||
-        !Number.isFinite(Number(lot.deadlineMs))) && (lot.awaitingStart || lot.unavailable)
-    );
+    const noActiveDeadline = lots.length > 0 && lots.every((lot) => {
+      const deadlineMs = Number(lot.deadlineMs);
+      if (lot.deadlineMs !== null && lot.deadlineMs !== undefined && lot.deadlineMs !== "" &&
+        Number.isFinite(deadlineMs)) return deadlineMs <= now;
+      return Boolean(lot.awaitingStart || lot.unavailable || lot.ended || lot.confirmedEnded);
+    });
     const historicSale = Number.isFinite(saleDateMs) && now >= saleDateMs + TIMED_AUCTION_RETENTION_MS;
     const abandonedConfig = Number.isFinite(configDateMs) &&
       now >= configDateMs + UNRESOLVED_TIMED_CONFIG_RETENTION_MS;

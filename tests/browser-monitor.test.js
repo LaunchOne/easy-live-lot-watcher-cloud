@@ -338,6 +338,13 @@ test("an unresolved timed configuration unchanged for 30 days is retired as aban
     null,
     Date.UTC(2026, 8, 21, 16)
   ), false);
+  assert.equal(monitor.timedRetentionEnded(
+    "Old configuration with an expired deadline",
+    [{ lot: "10", deadlineMs: now - 60_000, awaitingStart: false, unavailable: false }],
+    now,
+    null,
+    Date.UTC(2026, 8, 21, 16)
+  ), true);
 });
 
 test("browser sessions are recycled after the configured page-access limit", async () => {
