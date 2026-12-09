@@ -277,6 +277,18 @@ export class BrowserMonitor {
     const retentionEnded = this.timedRetentionEnded(
       label, lots, this.now(), startsAtMs, auction.updatedAt
     );
+    console.info("Timed retention snapshot", JSON.stringify({
+      configUpdatedAt: auction.updatedAt || null,
+      startsAtMs: Number.isFinite(startsAtMs) ? startsAtMs : null,
+      lots: lots.map((lot) => ({
+        deadlineMs: Number.isFinite(Number(lot.deadlineMs)) ? Number(lot.deadlineMs) : null,
+        confirmedEnded: Boolean(lot.confirmedEnded),
+        ended: Boolean(lot.ended),
+        awaitingStart: Boolean(lot.awaitingStart),
+        unavailable: Boolean(lot.unavailable)
+      })),
+      retentionEnded
+    }));
     return {
       mode: "timed",
       label,
